@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -52,7 +53,7 @@ func registerMockDistErasureRouters(router *Router) {
 		"readversion", "readfile", "readfilestream", "liststream", "statinfofile",
 		"cleanabandoned",
 	} {
-		storageRouter.Methods(http.MethodPost).Path("/v" + strconv.Itoa(60) + "/" + name).HandlerFunc(nopHandler)
+		storageRouter.Methods(http.MethodPost).Path("/v60/" + name).HandlerFunc(nopHandler)
 	}
 
 	peerRouter := router.PathPrefix(mockPeerRESTPrefix).Subrouter()
@@ -64,7 +65,7 @@ func registerMockDistErasureRouters(router *Router) {
 		"reload-pool-meta", "stop-rebalance", "load-rebalance-meta", "load-transition-tier-config",
 		"speedtest", "driveSpeedTest", "devnull", "netperf",
 	} {
-		peerRouter.Methods(http.MethodPost).Path("/v" + strconv.Itoa(52) + "/" + name).HandlerFunc(nopHandler)
+		peerRouter.Methods(http.MethodPost).Path("/v52/" + name).HandlerFunc(nopHandler)
 	}
 
 	router.Handle(mockGridLockPath, http.HandlerFunc(nopHandler))
@@ -212,7 +213,7 @@ func registerMockAPIRouter(router *Router, domains []string, kubernetes bool) {
 			domain := domainName
 			routers = append(routers, apiRouter.MatcherFunc(func(r *http.Request, _ *RouteMatch) bool {
 				host := getHost(r)
-				if i := indexByteMock(host, ':'); i >= 0 {
+				if i := strings.IndexByte(host, ':'); i >= 0 {
 					host = host[:i]
 				}
 				return host != "minio."+domain && host != "aistor."+domain
@@ -231,15 +232,6 @@ func registerMockAPIRouter(router *Router, domains []string, kubernetes bool) {
 	apiRouter.Methods(http.MethodGet).Path("/").HandlerFunc(nopHandler)
 	apiRouter.Methods(http.MethodGet).Path("//").HandlerFunc(nopHandler)
 	apiRouter.Methods(http.MethodOptions).HandlerFunc(nopHandler)
-}
-
-func indexByteMock(s string, b byte) int {
-	for i := 0; i < len(s); i++ {
-		if s[i] == b {
-			return i
-		}
-	}
-	return -1
 }
 
 // newAIStorFullRouter assembles the mock server router in configureServerHandler
@@ -316,11 +308,30 @@ func (c fullBenchCase) request(tb testing.TB) *http.Request {
 
 var fullBenchDomains = []string{"s3.example.com"}
 
+// assertBenchCaseMatches checks that a case still reaches a route before it is
+// timed, so a change to the mock router cannot quietly turn a benchmark into a
+// measurement of different work.
+func assertBenchCaseMatches(b *testing.B, router *Router, req *http.Request, name string) {
+	b.Helper()
+	var match RouteMatch
+	matched := router.Match(req, &match)
+	if name == "NotFound" {
+		if matched || match.MatchErr != ErrMethodMismatch {
+			b.Fatalf("%s: expected a method mismatch, got matched=%v err=%v", name, matched, match.MatchErr)
+		}
+		return
+	}
+	if !matched || match.MatchErr != nil {
+		b.Fatalf("%s: no route matched (err %v)", name, match.MatchErr)
+	}
+}
+
 func BenchmarkAIStorFullRouter(b *testing.B) {
 	router := newAIStorFullRouter(fullBenchDomains, false)
 	b.Logf("total routes: %d", countRoutes(router))
 	for _, tc := range fullBenchCases {
 		req := tc.request(b)
+		assertBenchCaseMatches(b, router, req, tc.name)
 		b.Run(tc.name, func(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
@@ -352,6 +363,7 @@ func BenchmarkAIStorFullRouterDomains(b *testing.B) {
 			if tc.name == "VHost_PutObject" {
 				req.Host = "testbucket.s3-0.example.com"
 			}
+			assertBenchCaseMatches(b, router, req, tc.name)
 			b.Run(fmt.Sprintf("domains=%d/%s", n, tc.name), func(b *testing.B) {
 				b.ReportAllocs()
 				b.ResetTimer()

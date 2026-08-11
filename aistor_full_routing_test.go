@@ -5,6 +5,7 @@
 package mux
 
 import (
+	"flag"
 	"fmt"
 	"net/http"
 	"sort"
@@ -153,10 +154,27 @@ func dumpFullRouting(t *testing.T) string {
 // cost. Routes are identified by registration index, so any edit to the mock
 // router shifts every index and the golden must be regenerated wholesale.
 func TestAIStorFullRouting(t *testing.T) {
-	got := dumpFullRouting(t)
-	want := strings.TrimPrefix(aistorFullRoutingGolden, "\n")
+	compareGolden(t, "full routing", dumpFullRouting(t), strings.TrimPrefix(aistorFullRoutingGolden, "\n"))
+}
+
+// updateAIStorGolden makes the golden tests print their regenerated output
+// instead of a line-by-line diff. Any edit to the mock routers shifts every
+// route index, so the golden has to be replaced wholesale.
+var updateAIStorGolden = flag.Bool("update-aistor-golden", false,
+	"print regenerated AIStor routing goldens instead of diffing them")
+
+// compareGolden reports how got differs from want, or prints got in full when
+// the goldens are being regenerated.
+func compareGolden(t *testing.T, name, got, want string) {
+	t.Helper()
 	if got == want {
 		return
+	}
+	if *updateAIStorGolden {
+		// Printed rather than logged so the block is unindented and can be
+		// pasted straight back into the golden constant.
+		fmt.Print(got)
+		t.Fatalf("%s: golden is stale; the regenerated block was printed above", name)
 	}
 	gotLines, wantLines := strings.Split(got, "\n"), strings.Split(want, "\n")
 	for i := 0; i < len(gotLines) || i < len(wantLines); i++ {
@@ -168,7 +186,7 @@ func TestAIStorFullRouting(t *testing.T) {
 			w = wantLines[i]
 		}
 		if g != w {
-			t.Errorf("line %d:\n got: %s\nwant: %s", i+1, g, w)
+			t.Errorf("%s line %d:\n got: %s\nwant: %s", name, i+1, g, w)
 		}
 	}
 }
