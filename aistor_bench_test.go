@@ -234,10 +234,13 @@ func BenchmarkAIStorRouter(b *testing.B) {
 			req.Header.Set(k, v)
 		}
 		var match RouteMatch
-		if !router.Match(req, &match) || match.MatchErr != nil {
-			if tc.name != "NotFound" {
-				b.Fatalf("%s: no route matched (err %v)", tc.name, match.MatchErr)
+		matched := router.Match(req, &match)
+		if tc.name == "NotFound" {
+			if matched || match.MatchErr != ErrMethodMismatch {
+				b.Fatalf("%s: expected a method mismatch, got matched=%v err=%v", tc.name, matched, match.MatchErr)
 			}
+		} else if !matched || match.MatchErr != nil {
+			b.Fatalf("%s: no route matched (err %v)", tc.name, match.MatchErr)
 		}
 		b.Run(tc.name, func(b *testing.B) {
 			b.ReportAllocs()

@@ -76,8 +76,16 @@ func Test_routeRegexpMatchMatchesRegexp(t *testing.T) {
 // Test_routeRegexpMatchHostMatchesRegexp is the host-template counterpart of
 // Test_routeRegexpMatchMatchesRegexp.
 func Test_routeRegexpMatchHostMatchesRegexp(t *testing.T) {
-	templates := []string{"example.com", "a-b.example.com", "{sub}.example.com", "{sub:.+}.example.com"}
-	hosts := []string{"example.com", "EXAMPLE.COM", "examplexcom", "a.example.com", "a.b.example.com", ""}
+	// A template carrying a port clears wildcardHostPort, so both the trimming
+	// and non-trimming branches are covered.
+	templates := []string{
+		"example.com", "a-b.example.com", "{sub}.example.com", "{sub:.+}.example.com",
+		"example.com:8080", "{sub}.example.com:8080",
+	}
+	hosts := []string{
+		"example.com", "EXAMPLE.COM", "examplexcom", "a.example.com", "a.b.example.com", "",
+		"example.com:8080", "a.example.com:8080", "example.com:80", ":8080", "example.com:",
+	}
 	for _, tpl := range templates {
 		rr, err := newRouteRegexp(tpl, regexpTypeHost, routeRegexpOptions{})
 		if err != nil {
@@ -86,7 +94,13 @@ func Test_routeRegexpMatchHostMatchesRegexp(t *testing.T) {
 		for _, host := range hosts {
 			req := newRequestForPath(t, "/")
 			req.Host = host
-			want := rr.regexp.MatchString(host)
+			subject := host
+			if rr.wildcardHostPort {
+				if i := strings.Index(subject, ":"); i != -1 {
+					subject = subject[:i]
+				}
+			}
+			want := rr.regexp.MatchString(subject)
 			if got := rr.Match(req, &RouteMatch{}); got != want {
 				t.Errorf("template %q host %q: Match = %v, regexp %q = %v", tpl, host, got, rr.pattern, want)
 			}
